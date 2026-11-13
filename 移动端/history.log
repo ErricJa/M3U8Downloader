@@ -1,0 +1,527 @@
+================================================================================
+M3U8 批量下载器 · 安卓原生版   版本：V1（初代）
+完成时间（北京时间）：2026-11-10 22:48:32
+交付位置：C:\Users\艾力克\Documents\m3u8\
+================================================================================
+
+一、本版需求（用户原话要点）
+--------------------------------------------------------------------------------
+1. 依据桌面端「所有程序 / 源码 / 模块 / 设置等文件」，想办法直接产出可在
+   安卓、小米澎湃 HyperOS 等移动系统运行的 APK；忽略 iOS、忽略 HarmonyOS NEXT。
+2. 不再询问合并产生的 MP4 如何保存：直接保存在系统默认的下载文件夹中。
+3. 依据移动系统特性，对「读取 / 传递本地文件」做适应性改动。
+4. 网页链接输入方式不变、交互逻辑不变、TXT 清单格式不变。
+5. 启动画面做适应性改变。
+6. 本版定义为 V1，文件直接保存在 \文档\m3u8\。
+7. 承接上一版指令：忽略「HTML 打包成 exe」，程序已改为 APK，无需本地 exe。
+8. 承接通用工程规范：源码头与产物文件名带版本号；建 History 版本子目录归档；
+   唯一 history.log 记录版本更新；编完加保活重启；复杂程序分模块、主程序
+   直接交互、不依赖控制台传参启动。
+9. 承接上一轮实测反馈（小米手机 / 澎湃 / 小米浏览器、两条 try.m3u8 链接）：
+   V1 网页版出现 0.9KB 无法播放的 ts 空壳；V2 网页版出现
+   「signal is aborted without reason / Failed to fetch」大量异常、并发 32、
+   15/30 秒退避卡死、所有命令被「正在下载中」封锁、无下载弹框。
+   本版需从根上消除这些浏览器侧问题。
+
+二、借用的既有文件 / 素材（本次未修改这些文件）
+--------------------------------------------------------------------------------
+桌面端 V10 工程副本位于工作区 C:\Users\艾力克\WorkBuddy\2026-11-05-14-06-18\：
+  - m3u8_downloader.py          108,859 B  桌面端 CLI 主源码（V10），作为功能蓝本：
+                                            collect_tasks / parse_task_file /
+                                            classify_save_dir / analyze_playlist /
+                                            ThreadGovernor / retry_delay /
+                                            write_batch_log / main 的流程与失败统计
+  - config.txt                      361 B  桌面端隐藏配置（18 个键、分号分隔、
+                                            Base64 的程序路径/保存路径），键名与格式被沿用
+  - ReadMe.log                 29,748 B  （仓库副本）V1–V10 版本沿革与功能说明
+  - build_exe.py                 5,155 B  桌面端 PyInstaller 打包脚本（作为构建脚本范式）
+  - NO_UPDATE / N_m3u8DL-RE.exe / dist\M3U8Downloader.exe / 报告 md
+                                        仅作为「源工程存在」的核对依据，未嵌入 APK
+  - M3U8Downloader-repo\        仓库副本，用于核对 README 与配置原文
+网页版 V1/V2 的命令集与三段式文案（help/list/file/run/set/proxy/logs/failed/
+purge/about/stop 等）作为交互蓝本；用户已清空网页版全部文件，本版不复用其文件。
+另：素材隐藏文字 / 写给 AI 的指令扫描已先执行，13 个文本文件零宽字符、
+控制字符与注入式指令均为 0，确认无污染后才开始实现。
+
+三、本版创建的文件（全部新建，无既有文件被覆盖）
+--------------------------------------------------------------------------------
+交付根目录：
+  M3U8Downloader_Android_V1.apk        61,982 B   最终可安装 APK（v1/v2/v3 签名）
+  history.log                                    本文件（唯一版本日志）
+  History\V1\                                   V1 初代快照目录
+工程源码 src\：
+  build_apk.py                                  一键构建脚本（版本：V1）
+  AndroidManifest.xml                           包名/权限/组件/分享入口（版本：V1）
+  assets\config.txt                             隐藏配置，22 键（18 桌面 + 4 安卓）
+  res\values\strings.xml / styles.xml           应用名、深色主题、全屏启动主题
+  res\mipmap-hdpi\ic_launcher.png               启动图标（纯 Python 生成，964 B）
+  java\com\erricja\m3u8dl\
+      Core.java          纯逻辑内核：配置 / 输入层 / TXT 清单 / 命令 / 统计 /
+                         重试退避 / 线程自适应 / 格式探测 / 产物下限 / VTT→SRT
+      Hls.java           HLS 解析：master 选档、KEY、MAP、BYTERANGE、
+                         字幕、ENDLIST、僵尸直播、URL 拼接、AES IV
+      Net.java           原生网络层：HttpURLConnection、自签证书、代理、
+                         请求头、Range、流式写盘、可中断、本地分片读取
+      Store.java         本地文件适配：SAF/content://、编码嗅探、相对引用解析、
+                         私有分片缓存、合并、MediaStore.Downloads 写入、日志导出
+      Remux.java         TS→MP4 无损重封装（MediaExtractor + MediaMuxer）
+      DownloadService.java  前台服务 + 批次编排（三段式、失败理由、保活）
+      MainActivity.java     命令式终端 UI、SAF 选择器、分享/打开入口、配置管理
+      SplashActivity.java   移动端启动画面（竖屏、安全区、HyperOS 识别）
+      App.java              Application：未捕获异常日志 + 自动重启主界面
+      CoreTest.java         纯逻辑单元测试（125 项，标准 JVM 可跑）
+      FlowTest.java         流程级回归测试（62 项，标准 JVM 可跑）
+  build\                                       构建中间产物（每次自动重建）
+构建工具链（位于工作区，不污染交付目录）：
+  _sdk\jdk-17.0.21+9\  _sdk\android-35\android.jar  _sdk\android-14\
+  （aapt2 / d8 / zipalign / apksigner / dexdump）、_sdk\platform-tools\adb.exe
+持久签名密钥（跨版本复用，保证 V2+ 可覆盖安装）：
+  C:\Temp\m3u8dl_v1_keys\m3u8dl_v1.keystore
+
+四、功能
+--------------------------------------------------------------------------------
+1. 输入：网络 m3u8 链接（直接在终端粘贴 / 从微信 QQ 浏览器分享）、
+   本地 .m3u8、本地 .txt 批量清单；TXT 格式与桌面端 V10 完全一致：
+   奇数行=视频地址，偶数行=文件名，末尾空一行隔断，下一行=保存目录（可空缺），
+   路径可带中英文引号，相对路径按清单所在目录解析，批次内按地址去重。
+2. 命令：help/about/version/add/file/list/reset/dir/config/set/proxy/run/
+   stop/logs/failed/purge/open/clear/exit，与非命令输入（网址）自动识别。
+   下载过程中所有命令仍可执行（修复网页版 V2 全局封锁）。
+3. 探测：master 自动选最高 SDR 配置并下探子播放列表；404 / 无分片 /
+   缺 ENDLIST（僵尸直播）/ 非法加密提前判失败并给出理由。
+4. 下载：移动端并发默认 6（桌面端 32 下调）、超时 20 秒、3 次重试、
+   15/30/60 秒退避、403/429 从 2 秒指数退避；按超时率自动降档/恢复并发；
+   AES-128 解密、BYTERANGE、fMP4 init+fragments、外挂字幕 WebVTT→SRT。
+5. 三段式保存（不再询问路径）：
+   ① 缓存分片 → 应用私有缓存 ffmpeg temp\（不生成下载文件、不触发下载器）
+   ② 合并     → 私有临时文件，流式追加不占内存；体积下限校验拒绝 0.9KB 空壳
+   ③ 复制     → 唯一正式产物（视频 / 字幕 / 日志）经 MediaStore.Downloads
+                 直接写入系统默认下载文件夹；清单里的保存目录读取但忽略。
+6. TS 产物经系统 MediaExtractor/MediaMuxer 无损重封装为 MP4（等价
+   ffmpeg -c copy，不重编码）；不支持时保留 .ts 并如实记录原因。
+7. 本地文件适配：SAF ACTION_OPEN_DOCUMENT 取 content:// 并持久化读权限；
+   支持 ACTION_SEND（分享文本 / 文件）与 ACTION_VIEW（用本应用打开）；
+   UTF-8 / UTF-16 BOM / GBK 清单兼容；本地 m3u8 相对分片改写为 SAF URI。
+8. 统计：成功/失败、失败项目逐条理由、批次日志（桌面端 _batch.log 文本
+   格式）、会话日志导出、失败缓存「失败缓存_*」长期保留。
+9. 保活重启：前台服务 + START_STICKY（切后台/锁屏不中断）、通知栏进度；
+   未捕获异常写 crash 日志并经 AlarmManager 自动拉回主界面；每批结束
+   自动回到输入界面（桌面端「程序已自动重启」语义）。
+10. 启动画面：竖屏、沉浸式深色渐变、触控字号、状态栏/刘海安全区内边距、
+    识别小米 / 澎湃 HyperOS / MIUI、直接展示固定保存位置、2 秒或点击进入。
+
+五、工作流程（运行逻辑）
+--------------------------------------------------------------------------------
+安装 APK → SplashActivity（启动画面）→ MainActivity（命令式终端，读取
+assets\config.txt 并用 SharedPreferences 覆盖用户 set 值）→
+用户粘贴网址 / add 逐条添加 / file 选 TXT 清单 / 从其他 App 分享导入 →
+list 确认 → run → DownloadService 前台服务启动后台批次线程 →
+逐任务 analyze（网络或 SAF 读取 → Hls.parse → master 选档下探 → 提前失败判定）→
+① downloadSegments（线程池并发、独立重试、AES 解密、写私有缓存、进度）→
+② mergeFiles（init 前置 + 按序拼接 → detectKind → 体积校验 → TS 转 MP4）→
+③ saveToDownloads（MediaStore 复制到系统下载目录）+ 字幕 SRT →
+成功清缓存 / 失败归档「失败缓存_*」→ 汇总统计（含失败理由）→
+批次日志与会话日志写入系统下载目录 → 自动回到输入界面等待下一批。
+全程不弹任何路径询问、不打开浏览器、不调用第三方下载器。
+
+六、目录数据结构
+--------------------------------------------------------------------------------
+C:\Users\艾力克\Documents\m3u8\
+  ├─ M3U8Downloader_Android_V1.apk      最终产物（主目录始终只放最新版本）
+  ├─ history.log                         唯一版本日志，逐版追加，旧内容不改
+  ├─ src\                               当前版本完整源码工程（见第三节）
+  │   ├─ build_apk.py / AndroidManifest.xml
+  │   ├─ assets\config.txt
+  │   ├─ res\values\*.xml  res\mipmap-hdpi\ic_launcher.png
+  │   └─ java\com\erricja\m3u8dl\*.java（9 个程序类 + 2 个测试类）
+  └─ History\
+      └─ V1\                            V1 初代完整快照（APK + src + history.log）
+Android 设备安装后：
+  /storage/emulated/0/Download/       所有正式产物：视频 .mp4/.ts、字幕 .srt、
+                                      <时间戳>_batch.log、<时间戳>_session.log
+  应用私有外部缓存\ffmpeg temp\        分片缓存、合并临时文件、失败缓存_*
+  SharedPreferences m3u8dl_v1          set 命令修改的配置
+构建期（非交付目录）：
+  C:\Temp\m3u8dl_v1_build\            纯 ASCII 构建工作区（aapt2 限制）
+  C:\Temp\m3u8dl_v1_keys\             持久签名密钥（升级安装必须保留）
+
+七、关键技术取舍与差异（如实说明）
+--------------------------------------------------------------------------------
+1. 桌面端 N_m3u8DL-RE.exe / N_m3u8DL-CLI_v3.0.2.exe / ffmpeg.exe /
+   dist\M3U8Downloader.exe 均为 Windows PE 二进制，Android 无法加载执行；
+   不存在「把 exe 直接打进 APK」的可行路径。本版以桌面端 V10 源码、
+   config.txt、ReadMe.log 与报告为功能蓝本，用 Java 原生重写等价内核：
+   HttpURLConnection 取代 RE 下载、MediaExtractor/MediaMuxer 取代 ffmpeg remux、
+   私有缓存 + MediaStore 取代 Windows 文件系统。
+2. 配置保留桌面端全部 18 个键名与「键=值;」单行格式，另加 4 个安卓适配键
+   （允许自签证书 / TS转MP4 / 后台保活 / 失败缓存保留）；数值按手机特性下调
+   （最大线程 32→6、最小线程 16→2、超时 10→20 秒、重试 15→3 次）。
+   其中「MP4混流边下边看 / 二进制合并 / 停止速度 / 最大速度 / 不合并 /
+   不使用系统代理 / 仅合并音频 / 不写入日期」为桌面端专有项，V1 保留键名与
+   读写能力但暂不驱动移动端逻辑（占位），未虚报为已实现。
+3. 未实现的能力：DASH/MSS、DRM、SAMPLE-AES、直播流、多音轨混流、
+   字幕内嵌、HEVC/H.264 重编码降级、ffprobe 可播放性校验。
+4. 自签证书默认允许（解决 45.150.165.20 这类 IP 直连 https 在移动浏览器
+   被拒的问题），可用 set 允许自签证书 0 关闭；这是安全取舍，已在 about 说明。
+5. 不打包 exe、不生成 bat、不依赖控制台传参；主程序为 APK，双击安装即用，
+   所有交互在应用内完成。忽略 iOS 与 HarmonyOS NEXT（Manifest 与 about 已注明）。
+6. 相对网页版：无 CORS、无浏览器并发上限、无 AbortSignal 误中止、无
+   15/30 秒不可中断退避、无「正在下载中」命令封锁、无 0.9KB 空壳文件、
+   无内置浏览器阻断、无下载器接管导致的路径谎报。
+
+八、验证结果
+--------------------------------------------------------------------------------
+- 构建：aapt2 compile/link → R.java → javac（10 个源文件，android.jar 作
+  bootclasspath）→ classes.jar（44 class）→ d8（classes.dex 94,732 B）→
+  zipalign → apksigner v1/v2/v3 签名，全部通过；verify 显示 1 signer，
+  v1=true / v2=true / v3=true。
+- 清单：aapt2 dump badging 显示 package=com.erricja.m3u8dl、versionCode=1、
+  versionName=V1、minSdk=23、targetSdk=34、compileSdk=35、
+  launchable-activity=SplashActivity、竖屏、9 项权限齐全。
+- APK 结构：ZIP 完整（testzip OK）、8 个条目、AXML=0x0003、classes.dex
+  magic=dex\n035\0、assets\config.txt 22 键、图标与 META-INF 签名齐全。
+- DEX 内容：9 个业务类全部存在；18/18 个关键中文字符串（系统默认下载文件夹、
+  失败缓存_、TS→MP4、重试、失败原因、程序已自动重启、澎湃、前台服务等）
+  按 MUTF-8 字节复核全部命中。
+- 单元测试（标准 JDK）：CoreTest 125 项 PASS / 0 FAIL；
+  FlowTest 62 项 PASS / 0 FAIL，合计 187 项。覆盖用户实测的两条 try.m3u8
+  清单、master 选档、AES-128 / BYTERANGE / fMP4、41 分片并发降档、
+  0.9KB 空壳拒绝、三段式容器决策、失败理由统计、VTT→SRT、
+  SAF 引用注入、下载中命令仍可解析。
+- 修复记录：首轮编译暴露 5 项问题（#EXT-X-MEDIA 前缀吞掉 MEDIA-SEQUENCE、
+  codec 错取 HDR variant、MAP 回退判定、测试断言、Net.java 缺
+  FileInputStream），已全部修正并复测通过。
+- 最终 APK：61,982 B，SHA256 59888ba93f74c6ddc9a2ad62d39cd4523ec
+  aa6021fc9ae8b38ff3bea458b4a0a，MD5 8d9de9b46dea0549b1f2298c4721c9e1。
+
+九、已知限制 / 未验证项
+--------------------------------------------------------------------------------
+- 本机 adb devices 返回空列表（PnP 中的 Xiaomi 15 Ultra / Redmi K50G 为历史
+  记录，当前未连接或未开启 USB 调试），因此**未能进行真机安装与下载冒烟**。
+  请在手机上开启 USB 调试后连接，或把 APK 传到手机直接安装；首次安装需在
+  系统里允许「安装未知来源应用」。
+- MediaMuxer 对某些拼接 TS（多 PAT/PMT、时间戳重置、AV1 等编码）可能拒绝，
+  此时自动回退保留 .ts 并在日志写明原因，不会生成损坏文件。
+- 安卓超大视频受机身剩余存储与 MediaStore 写入速率限制；应用私有缓存
+  在成功任务后仅当「删除临时文件=1」时清理。
+- ACTION_SEND */* 会让本应用出现在系统分享列表的全部文件类型中。
+- 微信完成通知：本会话多次检索远程通道，仍未发现「绑定的微信通知」工具，
+  本次依旧未能发出，未擅自用邮件等其他通道替代。
+
+十、版本与升级规则
+--------------------------------------------------------------------------------
+- 本版为初代 V1；后续每迭代一版：版本号写入所有源码头与产物文件名，
+  versionCode +1，主目录只保留最新版，前一版移入 History\<版本号>\，
+  只移动有更新的文件，未改动文件继续留在主目录；history.log 末尾追加
+  该版段落（版本号、北京时间、解决的问题、更新的文件与模块）。
+- 迭代时必须复用 C:\Temp\m3u8dl_v1_keys\m3u8dl_v1.keystore 签名，
+  否则新旧版本签名不一致，无法覆盖安装。
+- 复现构建：python src\build_apk.py [--sdk <工具链目录>]；
+  工具链为便携 JDK17 + android.jar(API35) + build-tools r34，无需 Gradle /
+  Android Studio。aapt2 / zipalign 为原生 Windows 程序，构建过程自动切到
+  纯 ASCII 临时工作区 C:\Temp\m3u8dl_v1_build\，完成后把 APK 复制回主目录。
+================================================================================
+
+
+================================================================================
+M3U8 批量下载器 · 安卓原生版   版本：V2（第 1 次迭代 · 合并记录）
+完成时间（北京时间）：2026-11-10 23:31:54（网络与交互修复构建）
+                      2026-11-11 08:04（下载逻辑重构构建）
+交付位置：C://Users//艾力克//Documents//m3u8//
+上一版：V1（History\V1\，初代快照与初代日志保持字节不变）
+说明：本段由原「V2（网络与交互）」与「V3（下载逻辑重构）」两份记录合并而成——
+      两者同属第 1 次迭代，先交付网络/交互修复构建（66,078 B），
+      再交付下载逻辑重构构建（78,366 B）。
+================================================================================
+
+一、本版需求
+--------------------------------------------------------------------------------
+1. 网络故障（小米手机 / 澎湃 HyperOS / 小米浏览器实测「下集」）：
+   [1/3 缓存分片] 41 个分片，并发 6；
+   [重试] 分片 2 失败（Read timed out），15 秒后第 2 次尝试 ……
+2. 交互改造：clear 加入底部菜单栏且前置；reset 二次确认（y 确认、其余/回车取消）；
+   命令忽略大小写；reset 放末尾；默认显示 about；移除 dir；clear 后重显默认内容并恢复
+   自动滚动；用户手动回看时暂停自动滚动、下方继续刷新，划到最底部恢复跟随。
+3. 下载逻辑重构：参考上传的 M3U8Loader_1.3.177.zip（ru.yourok.m3u8loader，Kotlin）
+   的网络层、远程主机解析方式与业务模块，优化整个下载逻辑；界面 UI 保持不变；
+   以 1.txt 为测试用例实际下载到 \文档\m3u8\test\（无人值守）。
+
+二、网络故障根因（本机实测，非推测）
+--------------------------------------------------------------------------------
+1. 播放列表来自 45.150.165.20（Tengine），但 41 个分片的绝对地址全部指向
+   https://v1.cdn-gc-02.cc/public/videos/.../indexN.ts（Cloudflare）；playlist 与分片
+   跨域名，V1 未带 Referer。
+2. 单分片实测 766,852 B，单连接 8.1~11.3 秒（约 68~170 KB/s）；41 片合计 25~30 MB。
+3. V1 参数：固定并发 6、连接超时 15s、读超时 20s、重试 3 次、退避 15/30 秒、
+   失败后整片从头重下 —— 6 连接争抢即必然 Read timed out，退避又让进度长时间停滞。
+4. 请求头实测：默认 UA 直连该 CDN 返回 403，标准 Chrome 移动端 UA 返回 200。
+5. 该 CDN 支持断点续传：Range: bytes=300000- → 206 + Content-Range:
+   bytes 300000-766851/766852，返回 466,852 B。
+6. Android HttpURLConnection 默认 keep-alive 连接池在移动网络可能复用失效连接；
+   V1 还全局替换了 HttpsURLConnection 的 SSL 工厂 / 主机名校验器，污染所有 https。
+
+三、网络层与调度修复
+--------------------------------------------------------------------------------
+Net.java（重写核心下载路径，保留 V1 全部公开 API）：
+  - 标准移动端浏览器 UA（Chrome/120，可用「浏览器标识」覆盖）；Referer 取 playlist 源
+    （逐批 setReferer / clearReferer）；Accept-Encoding: identity；分片默认 Connection: close。
+  - 三层超时：连接 20s / 单次读 45s / 分片总时限 180s（读取循环内 deadline 检查）。
+  - Range 断点续传：失败保留已写字节，下次 Range: bytes=N-；206 追加、200 覆盖、
+    416 视为完成；Content-Length 不足判「传输不完整」并续传，不产出半截分片。
+  - 自签证书改为逐连接 setSSLSocketFactory / setHostnameVerifier，不污染全局；可即时关闭。
+  - 规避 getHeaderFieldLong（API 24+），保证 minSdk 23 不出现 NoSuchMethodError。
+Core.java：classifyError（transport/link/throttle/hard，connect timed out 优先判 link）、
+  segmentRetryDelay（传输超时与 403/429 用 2/4/8/16 秒短退避）、AdaptiveWindow 滑动窗口
+  并发、originOf、isContent；默认最大线程 6→4、最小 2→1、起始并发 2、重试 3→4、超时 20→45；
+  配置键 22→28。
+DownloadService.java：滑动窗口 + 批后自适应；仍失败分片第二轮「串行 + Range 续传」补下；
+  分片重试走短退避；runTask 设置/清理 Referer。
+
+四、交互层修复（MainActivity.java）
+--------------------------------------------------------------------------------
+  1) 菜单栏 clear → help → add → file → list → run → stop → logs → about → reset。
+  2) reset 二次确认，y / Y 执行，其余字符或回车取消（取消后非空输入仍按普通命令处理）。
+  3) 命令忽略大小写（parseCommand 首词小写化；HTTPS://、CONTENT:// 判定同样忽略大小写，
+     网址原始大小写不被破坏）。
+  4) 移除 dir 命令（命令集、执行分支、HELP、菜单栏全部删除）。
+  5) 默认显示 about（defaultScreen），clear 后重新显示并恢复自动滚动。
+  6) 自动滚动状态机：手动上滑回看暂停跟随，日志继续追加，划到最底部恢复（含 350ms 防抖）。
+
+五、下载逻辑重构（参考 ru.yourok.dwl，界面 UI 不动）
+--------------------------------------------------------------------------------
+参考工程解析：zip 内 classes.dex 类结构 + GitHub YouROK/M3U8Loader（1.3.x）32 个 Kotlin 源文件；
+素材扫描零宽字符 0、注入式 AI 指令 0。移植到 Java 内核的五个机制：
+  1) ClientBuilder 分派式统一客户端（Client.java）：手工跨主机跟随重定向、gzip、Range、
+     每连接独立 SSL 放宽；
+  2) 远程主机解析 concatUriList：相对分片 / 密钥 URL 继承基准 URL 的 query 鉴权参数；
+  3) 预探测分片（preloadSize）：HEAD/Content-Length 并发探测尺寸 → 预分配正片 →
+     Worker 按绝对偏移边下边直写最终文件，无分片缓存文件、无合并步骤；
+  4) Pool/Worker 池化调度 + 随机写双通道（DirectWriter：本地文件 / SAF）；
+  5) 分片级状态持久化：崩溃或停止后按分片续传。
+  加密 / BYTERANGE / 子列表 / init 分片等复杂场景自动回退原「缓存→合并→复制」链路。
+
+六、本版更新的文件
+--------------------------------------------------------------------------------
+  src\java\com\erricja\m3u8dl\Core.java            classifyError / segmentRetryDelay /
+                                                   AdaptiveWindow / concatUriList 继承 query /
+                                                   配置键 22→28→33、VERSION
+  src\java\com\erricja\m3u8dl\Net.java             UA/Referer/Connection、三层超时、
+                                                   Range 续传、逐连接 SSL
+  src\java\com\erricja\m3u8dl\Hls.java             分片与密钥 URL 拼接继承 query
+  src\java\com\erricja\m3u8dl\DownloadService.java  滑动窗口、串行补下、V3 直写链路挂接
+  src\java\com\erricja\m3u8dl\MainActivity.java     交互 8 项、自动滚动状态机
+  src\java\com\erricja\m3u8dl\Client.java           新建：分派式统一客户端
+  src\java\com\erricja\m3u8dl\DirectWriter.java     新建：随机偏移写
+  src\java\com\erricja\m3u8dl\DirectPath.java       新建：预探测→预分配→偏移直写
+  src\java\com\erricja\m3u8dl\CoreTest.java / FlowTest.java   单元与流程回归
+  src\assets\config.txt                              22→28→33 键
+  src\AndroidManifest.xml / res\values\strings.xml   versionCode 1→2→3 / 版本文案
+  src\build_apk.py                                   VERSION / VERSION_CODE / 产物名
+  src\tools\v3_download_verify.py                    PC 端等价验证与无人值守下载器
+  history.log                                        本段（V1 段字节不动）
+  M3U8Downloader_Android_V2.apk / _V3.apk             两次构建产物
+
+七、验证结果
+--------------------------------------------------------------------------------
+- 第一构建：真实网络实测 playlist 3881 B / 41 分片；单分片 766,852 B；并发 2/4/6 均成功；
+  默认 UA 403、标准 Chrome UA 200；Range 206 + Content-Range 正确；CoreTest 170 +
+  FlowTest 93 = 263 项 PASS；APK 66,078 B，versionCode=2，签名证书与 V1 一致。
+- 第二构建：CoreTest 191 + FlowTest 110 = 301 项 PASS；1.txt 无人值守实测 2/2 成功
+  （下集 28.6 MB、上集 30.0 MB，零分片失败，1.2 分钟，423/436 KB/s）；
+  产物 MPEG-TS 188 字节包同步 100.00%；APK 78,366 B，versionCode=3，v1/v2/v3 签名全 true；
+  MainActivity 与上一构建快照 diff 仅 2 处版本号文案，布局与交互零改动。
+
+八、已知限制 / 未验证项
+--------------------------------------------------------------------------------
+- 本机 adb devices 为空，未做真机安装与下载冒烟（需在澎湃手机上安装复测）。
+- CDN 不返回 206 时自动回退从头下载，仍保留长超时 / 低并发 / 短退避保护。
+- 断点续传依赖 Content-Length；chunked 无长度时仅靠总时限与读超时判定。
+- 不支持 DRM / SAMPLE-AES / 直播流；无重编码、无字幕内嵌。
+- 微信完成通知：多轮检索远程通道仅发现邮件类工具，未发现绑定的微信通知通道，
+  未擅自替代发送。
+
+九、归档与后续升级规则
+--------------------------------------------------------------------------------
+- History\V1\ 为初代快照（字节不变）；History\V2\ 为本版 APK + src + 本日志快照。
+- 后续迭代必须：versionCode +1、源码头与产物名带版本号、复用同一 keystore 签名、
+  history.log 末尾追加新段、主目录只留最新 APK。
+- 复现构建：python src\build_apk.py（自动切到 C://Temp//m3u8dl_v1_build 纯 ASCII
+  工作区，aapt2 / zipalign 不支持中文路径）。
+================================================================================
+
+================================================================================
+M3U8 批量下载器 · 安卓原生版   版本：V3（第 2 次迭代）
+完成时间（北京时间）：2026-11-13 11:56
+交付位置：C://Users//艾力克//Documents//m3u8//
+上一版：V2（History\V2\，合并记录，APK 与 src 快照保持不动）
+本版主题：输入免空行、多批排队自动接续、退出全量清理、闪退根治
+================================================================================
+
+一、本版需求（用户原话要点）
+--------------------------------------------------------------------------------
+1. 「输入任务（链接 文件名）后没有空行直接 run 会闪退」——要求输入任务后直接 run 即可启动，
+   无需空行；如果只有链接没有文件名直接 run，提示：
+   「当前任务没有设置文件名 如果按默认文件名建立任务请按y 如果需要设置文件名请直接输入
+   文件名并回车确认 然后点击run或在对话框发送run」；程序指令全部忽略大小写。
+2. 「在一批下载过程中继续输入下一批内容并 run 也有可能造成闪退」——要求：
+   运行中输入下一批并 run 时自动写入缓存排队，本批结束后自动运行下一批；
+   运行中分别输入多批并分别 run，则分别排队、自动分批运行；入队提示：
+   「你输入的任务正在排队 系统正在运行 运行队列除当前正在运行外还有n批 请稍等」；
+   计数规则：当前运行批次作为第 -1 批，每进入队列批数值 +1；
+   运行中只输入一批且没有 run，则该批仅写入缓存等待后续链接、文件名与 run；
+   当批结束后后批任务自动输出至展示框并显示适当说明文字。
+3. 程序退出（指令退出 / 用户手动退出 / 最近任务滑动退出 / 强制结束）自动清理本次运行的
+   各种下载缓存与全局任务列表缓存。
+4. 版本记录：原 V2、V3 两版合并为 V2，本次问题作为 V3；同步更新 history.log 与程序文件头。
+5. GitHub 仓库：以前上传的桌面端文件全部移入 \桌面端\；本次移动端程序与说明移入
+   \移动端\；根目录只保留 README.md，且仅保留第一段「写在前面」不动，其余按现状重写。
+
+二、问题定位（代码级）
+--------------------------------------------------------------------------------
+1. 闪退 A —— 输入必须先「空行收尾」的模态状态机：地址与文件名分别占用
+   MODE_ADDR / MODE_TITLE，批次结束靠空行回到 MODE_NONE；用户按下 run 时虽被命令分支
+   放行，但 runBatch 直接把 UI 线程的 tasks 列表交给服务线程，之后任何 addTask 都会与
+   服务线程交叉访问同一可变列表；同时模态状态下 run 之前缺少待定项落盘，异常会直接
+   抛到 UI 线程 —— 表现为「不敲空行直接 run 就闪退」。
+2. 闪退 B —— 批次运行中再 run：旧逻辑仅打印「本批正在执行中」并 return，输入仍处于
+   模态等待；服务侧 pendingTasks 与 UI 列表共用，收尾阶段（finish 拼装统计、写盘）
+   抛出的异常冒泡到服务线程，被默认未捕获处理器判定为崩溃并重启进程。
+3. 批间无队列：批结束后只提示「可继续添加下一批」，后续 run 直接被拒，无法自动接续。
+4. 退出无清理：exit 仅 finish()；服务静态任务、分片缓存、失败缓存、任务列表全部残留。
+
+三、本版修复（逐条落地）
+--------------------------------------------------------------------------------
+1) 免空行输入（MainActivity.executeInner 重写）
+   - 删除 MODE_ADDR / MODE_TITLE 模态状态，改为单一 pendingSrc（待定地址）；
+   - 地址后直接输入普通文本即视为文件名；也可直接 run；
+   - 命令出现时先 flushPending()：把「只有地址、没填文件名」的待定项按默认文件名落单，
+     再执行命令 —— 这就是「无需空行直接 run」；
+   - 空行不再作为批次结束标志，仅等价于「用默认文件名结束当前任务」。
+2) 缺文件名确认（Core.TITLE_MISSING_NOTICE）
+   - 只有地址、没文件名却 run 时，逐字输出用户指定提示，并进入确认态；
+   - y / Y / yes → 按默认文件名建任务；其它文本 → 作为文件名（Core.cleanTitle）；
+   - 建好后提示「需要开始请点击 run 或发送 run」，不擅自启动。
+3) 全部命令忽略大小写
+   - Core.firstWord 统一小写化首词；Core.COMMAND_WORDS 为唯一命令集合；
+     Core.isCommand 供 UI 判定；parseCommand 再小写并保留 start→run、quit→exit、?→help；
+   - RUN / Run / RESET / EXIT / SET 最大线程 4 均可执行；网址大小写原样保留不受影响。
+4) 多批排队（队列放在服务端，避免后台启服务受限）
+   - DownloadService 新增 batchQueue（ArrayDeque + queueLock）、enqueue / pollQueue /
+     queueSize / queueSummary / clearQueue；
+   - runLoop：同一前台服务线程内串行消费队列（批间不再 startForegroundService，
+     规避 Android 12+ 后台启动限制）；当前批次计第 -1 批，入队每批 +1；
+   - 运行中 run：enqueue 后立即清空编辑区，输出用户指定文案 + 本批编号（第 n-1 批）与标题；
+     入队瞬间若服务恰好结束，UI 用 pollQueue 接管启动（竞态补偿）；
+   - 批结束：服务线程自动开始下一批，并输出「[批间] 上一批已完成，自动开始排队中的
+     下一批（队列剩余 X 批）」与「本批为第 k 批，共 N 条：标题…」；
+   - 运行中只输入不 run：任务留在待运行区并写入私有任务列表缓存；批结束后自动输出到
+     展示框（逐条列出标题与地址）并提示「发送 run / 点击 run 即可开始本批；也可继续添加任务」；
+   - 新增 queue 命令（运行状态 / 排队批次编号 / 待运行任务）；list 同时显示队列摘要。
+5) 退出清理（三条路径 + 启动兜底，确保任何退出方式都不残留）
+   - exit / quit → shutdown()：置取消 → clearStatics（pendingTasks、队列、governor）→
+     Store.purgeSession（分片缓存 + 失败缓存 + 任务列表缓存）→ finishAndRemoveTask；
+   - 返回键 / 手动退出 → onDestroy(isFinishing) 执行同样清理；
+   - 最近任务滑动 → DownloadService.onTaskRemoved 清理并 stopSelf；
+   - 强制结束 / 进程被杀 → Application.onCreate 启动清扫，删除上次残留缓存与任务列表缓存；
+   - 任务列表缓存固定写 files/task_queue.cache，退出即删，仅用于本次运行诊断。
+6) 闪退防护（不只治表象）
+   - execute() 全程 try/catch(Throwable)：任何输入异常只打印并写崩溃日志，不崩溃；
+   - runBatch / startBatch / afterBatch 各自兜底；
+   - runLoop / runOneBatch 双层 try/finally，finish() 与回调异常不再冒泡到线程；
+   - 崩溃日志固定写 files/crash_last.log（下载目录同时留副本），下次启动在默认内容后
+     提示「上次运行记录到异常」并显示最后一行，便于反馈定位；
+   - UI 的 tasks 与服务 pendingTasks 彻底分离（服务侧一律拷贝快照），
+     消除输入线程与服务线程共用可变列表的隐患。
+
+四、本版更新的文件与模块变化
+--------------------------------------------------------------------------------
+  src\java\com\erricja\m3u8dl\MainActivity.java    输入状态机重写（免空行 / 缺名确认 /
+                                                   排队 / 批间提示 / 退出清理 / 异常兜底）
+  src\java\com\erricja\m3u8dl\DownloadService.java  batchQueue + runLoop/runOneBatch 拆分、
+                                                   onTaskRemoved、clearStatics、队列摘要
+  src\java\com\erricja\m3u8dl\Core.java             新增 TITLE_MISSING_NOTICE、queueNotice、
+                                                   batchLabel、isYes、firstWord、isCommand、
+                                                   COMMAND_WORDS、looksLikeSource；HELP 更新
+  src\java\com\erricja\m3u8dl\Store.java            purgeSession / writeTaskCache /
+                                                   clearTaskCache / writePrivateLog / readPrivateLog
+  src\java\com\erricja\m3u8dl\App.java              启动清扫 + 固定名崩溃日志
+  src\java\com\erricja\m3u8dl\CoreTest.java         新增 Q01–Q41 共 41 项
+  src\java\com\erricja\m3u8dl\FlowTest.java         新增 K01–K23 共 23 项输入流程用例
+  全部 java 源文件头                                      版本号统一为 V3
+  src\AndroidManifest.xml / strings.xml / build_apk.py   versionName V3、versionCode 3
+  history.log                                          V2/V3 合并为 V2，本段为新的 V3
+  M3U8Downloader_Android_V3.apk                       新产物（82,462 B）
+
+五、验证结果
+--------------------------------------------------------------------------------
+- 单元与流程回归：CoreTest 232 项 + FlowTest 133 项 = 365 项 PASS / 0 FAIL；
+  新增覆盖：缺文件名提示文案、排队提示文案（n=1/2/3）、批次编号 -1/0/1/2、
+  y/yes/空白确认、命令大写全表、地址与文件名的分类顺序、免空行三步流程。
+- 构建：aapt2 → javac（14 源文件）→ d8 → zipalign → apksigner，v1/v2/v3 签名全 true；
+  versionCode=3、versionName=V3、application-label「M3U8 批量下载器 V3」。
+- APK：82,462 B，ZIP testzip OK（8 条目），DEX 143,032 B；
+  DEX 内确认存在「你输入的任务正在排队」「当前任务没有设置文件名」「第 -1 批」
+  「已停止下载并清理本次运行」以及 queueSummary / enqueue / onTaskRemoved / purgeSession 等。
+- 界面：buildUi() 布局段与 V2 快照逐字节一致（UI 保持不动，只改逻辑）。
+
+六、已知限制 / 未验证项
+--------------------------------------------------------------------------------
+- 本机 adb devices 仍为空，**未做真机安装冒烟**；闪退已从状态机、线程共享、异常冒泡
+  三处根治并加全链路兜底，仍需在澎湃手机上复测「地址→文件名→run」与「运行中再 run」。
+- 排队队列为进程内内存队列，进程被杀即丢失（与本版「退出即清理」语义一致）。
+- 后台长时间下载仍受系统电源策略影响（前台服务类型 dataSync + START_STICKY 已尽力保活）。
+- 微信完成通知：仍未发现绑定的微信通知通道（检索仅邮件类工具），未擅自替代发送。
+
+七、归档与后续升级规则
+--------------------------------------------------------------------------------
+- 主目录只保留 M3U8Downloader_Android_V3.apk 与 history.log、src\、test\；
+  History\V1\ 不动；History\V2\ 为合并后的 V2 记录与源码快照；
+  History\V3\ 为本版 APK + src + 全量日志快照。
+- 后续 V4 必须：versionCode +1、源码头与产物名带 V4、复用同一 keystore、
+  history.log 末尾追加 V4 段、主目录只留最新 APK。
+- 复现构建：python src\build_apk.py。
+================================================================================
+
+
+================================================================================
+  V3 补记 · 文件头版本号订正（2026-11-13 12:04 北京时间）
+================================================================================
+
+一、为什么要补这一条
+--------------------------------------------------------------------------------
+V3 交付后复查「源码头必须写版本号」这条规则时，发现三个文件的头部注释还停在 V2，
+与本版 V3 不一致。功能无影响（都属于注释），但按项目规则必须订正，并重新出包，
+避免出现「源码写 V2、产物叫 V3」的错配。
+
+二、订正内容（3 处，均为注释文本，无逻辑改动）
+--------------------------------------------------------------------------------
+- src\AndroidManifest.xml 第 2 行：版本：V2 → 版本：V3
+- src\res\values\styles.xml 第 2 行：版本：V2 → 版本：V3
+- src\build_apk.py 第 4 行 docstring：版本：V2 → 版本：V3；
+  第 22 行产物说明：M3U8Downloader_Android_V2.apk → M3U8Downloader_Android_V3.apk
+
+其余 14 个 java 源文件头部经全量核对，版本均已为 V3；strings.xml 亦为 V3。
+复查命令：grep -rn "版本：V2" --include=*.java --include=*.xml --include=*.py src\
+订正后命中 0 处。
+
+三、重新构建与验证
+--------------------------------------------------------------------------------
+- 构建：python src\build_apk.py 全链路通过（8/8 步），复用同一持久签名密钥；
+  v1/v2/v3 签名全 true；versionCode=3、versionName=V3、label「M3U8 批量下载器 V3」。
+- APK：82,462 B（与订正前同尺寸），classes.dex 143,032 B（未变）。
+- DEX 关键串复检全命中：「你输入的任务正在排队」「当前任务没有设置文件名」「第 -1 批」
+  「已停止下载并清理本次运行」以及 queueSummary / enqueue / onTaskRemoved / purgeSession /
+  runLoop / isCommand / task_queue.cache。
+- 新 APK SHA-256：8d5a71549d1f6701a39cfe2d4e8f57cbeb33f71fc630a53e6ac8908eceebdaae
+  （尺寸相同、DEX 相同，仅因 zip 条目时间戳与签名时间不同导致哈希变化，属正常）。
+- 订正前的 APK 已留存为 C:\Temp\V3_before_headerfix.apk，必要时可回溯比对。
+
+四、受影响文件
+--------------------------------------------------------------------------------
+- src\AndroidManifest.xml、src\res\values\styles.xml、src\build_apk.py（仅注释）
+- M3U8Downloader_Android_V3.apk（重新构建）
+- History\V3\ 快照同步刷新（APK + src + 本日志）
+================================================================================
+
+【本次补记完成时间】2026-11-13 12:04 北京时间
+================================================================================
